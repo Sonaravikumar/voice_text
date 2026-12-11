@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  SpeechRecognitionConstructor,
+  SpeechRecognitionErrorEvent,
+  SpeechRecognitionEvent,
+  SpeechRecognitionInstance,
+} from '../types/speech';
+
+interface UseSpeechRecognitionOptions {
+  language: string;
+  onFinalTranscript: (transcript: string) => void;
+  transformTranscript?: (transcript: string) => string;
+}
+
+interface UseSpeechRecognitionResult {
+  isSupported: boolean;
+  isListening: boolean;
+  interimTranscript: string;
+  statusMessage: string;
+  setStatusMessage: (message: string) => void;
+  startListening: () => void;
+  stopListening: () => void;
+  toggleListening: () => void;
+}
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.SpeechRecognition ?? window.webkitSpeechRecognition;
+}
+
+/**
+ * Manages browser Web Speech API dictation lifecycle, interim results, and errors.
+ */
+export function useSpeechRecognition({
+  language,
+  onFinalTranscript,
+  transformTranscript,
+}: UseSpeechRecognitionOptions): UseSpeechRecognitionResult {
+  const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+  const isSupported = Boolean(SpeechRecognitionCtor);
+
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [statusMessage, setStatusMessage] = useState(
+    isSupported
+      ? 'Ready. Click "Start Mic" and speak.'
+      : 'Web Speech API is not supported in this browser. Please test in Chrome or Edge.'
+  );
+
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const onFinalTranscriptRef = useRef(onFinalTranscript);
+  const transformTranscriptRef = useRef(transformTranscript);
+
+  useEffect(() => {
+    onFinalTranscriptRef.current = onFinalTranscript;
+  }, [onFinalTranscript]);
+
+  useEffect(() => {
+    transformTranscriptRef.current = transformTranscript;
+  }, [transformTranscript]);
+
+  const stopListening = useCallback(() => {
+    recognitionRef.current?.stop();
+  }, []);
+
+  const startListening = useCallback(() => {
+    if (!SpeechRecognitionCtor || isListening) return;
+
+    const recognition = new SpeechRecognitionCtor();
+    if (language) {
+      recognition.lang = language;
+    }
+    recognition.interimResults = true;
+    recognition.continuous = true;
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      setStatusMessage('Listening... speak into your microphone.');
+    };
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      let finalChunk = '';
+      let interimChunk = '';
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const text = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalChunk += `${text} `;
+        } else {
+          interimChunk += text;
+        }
+      }
+
+      const transform = transformTranscriptRef.current;
+      const finalText = finalChunk.trim();
+      if (finalText) {
+        onFinalTranscriptRef.current(transform ? transform(finalText) : finalText);
+      }
+      setInterimTranscript(transform && interimChunk ? transform(interimChunk) : interimChunk);
+    };
+
+    recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
+      setIsListening(false);
+      setInterimTranscript('');
+      setStatusMessage(`Mic error: ${event.error}`);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      setInterimTranscript('');
+      setStatusMessage((prev) => (prev.startsWith('Mic error:') ? prev : 'Stopped.'));
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  }, [SpeechRecognitionCtor, isListening, language]);
+
+  const toggleListening = useCallback(() => {
+    if (isListening) {
+      stopListening();
+    } else {
+      startListening();
+    }
+  }, [isListening, startListening, stopListening]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+    };
+  }, []);
+
+  return {
+    isSupported,
+    isListening,
+    interimTranscript,
+    statusMessage,
+    setStatusMessage,
+    startListening,
+    stopListening,
+    toggleListening,
+  };
+}
