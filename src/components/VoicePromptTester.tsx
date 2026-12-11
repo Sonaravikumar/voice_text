@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import logo from '../assets/logo.png';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { CUSTOM_LANGUAGE_CODE, SUPPORTED_LANGUAGES } from '../types/speech';
 import { detectSpokenLanguageLabel } from '../utils/languageDetect';
@@ -156,8 +157,8 @@ export function VoicePromptTester() {
     <div className="chat-shell">
       <header className="chat-header">
         <div className="brand">
-          <span className="brand-dot" aria-hidden="true" />
-          <span>Voice Prompt Studio</span>
+          <img src={logo} alt="AI Voice Assistant logo" className="brand-logo" />
+          <span>Welcome to AI Assistant</span>
         </div>
         {messages.length > 0 && (
           <button
@@ -173,6 +174,7 @@ export function VoicePromptTester() {
       <main className="chat-thread">
         {messages.length === 0 ? (
           <div className="empty-state">
+            <img src={logo} alt="AI Voice Assistant logo" className="empty-logo" />
             <h1>What would you like to say?</h1>
             <p>
               Tap the microphone and speak naturally — speech is recognized automatically.
