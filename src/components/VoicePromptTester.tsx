@@ -12,24 +12,38 @@ interface PromptMessage {
   detectedScript: string | null;
 }
 
+interface ChatSession {
+  id: string;
+  title: string;
+  messages: PromptMessage[];
+}
+
 interface VoicePromptTesterProps {
+  userEmail?: string;
   onLogout?: () => void;
 }
 
 /**
- * ChatGPT-style voice-to-text prompt composer with auto speech recognition,
- * Tanglish transliteration, and a searchable language popover menu.
+ * ChatGPT-style voice-to-text prompt composer with sidebar sessions,
+ * auto speech recognition, Tanglish transliteration, and a searchable language menu.
  */
-export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
+export function VoicePromptTester({ userEmail, onLogout }: VoicePromptTesterProps) {
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [customLanguage, setCustomLanguage] = useState('');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
   const [draft, setDraft] = useState('');
-  const [messages, setMessages] = useState<PromptMessage[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarSearchOpen, setIsSidebarSearchOpen] = useState(false);
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const selectedOption = SUPPORTED_LANGUAGES.find((lang) => lang.code === selectedLanguage);
@@ -79,18 +93,23 @@ export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [draft]);
 
-  // Close language popover on outside click or Escape
+  // Close language or profile popover on outside click or Escape
   useEffect(() => {
-    if (!isMenuOpen) return;
+    if (!isMenuOpen && !isProfileMenuOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (menuRef.current && !menuRef.current.contains(target)) {
         setIsMenuOpen(false);
+      }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setIsProfileMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsMenuOpen(false);
+        setIsProfileMenuOpen(false);
       }
     };
 
@@ -100,7 +119,7 @@ export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, isProfileMenuOpen]);
 
   const filteredLanguages = useMemo(() => {
     const query = menuSearch.trim().toLowerCase();
@@ -125,20 +144,51 @@ export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
     setMenuSearch('');
   };
 
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) ?? null,
+    [sessions, activeSessionId]
+  );
+  const messages = activeSession?.messages ?? [];
+
+  const handleNewChat = () => {
+    setActiveSessionId(null);
+    setDraft('');
+    setIsSidebarOpen(false);
+  };
+
+  const handleClearCurrentChat = () => {
+    if (!activeSessionId) return;
+    setSessions((prev) => prev.filter((s) => s.id !== activeSessionId));
+    setActiveSessionId(null);
+  };
+
   const handleSubmitPrompt = () => {
     const text = draft.trim();
     if (!text) return;
 
     const detected = detectSpokenLanguageLabel(text);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        text,
-        languageLabel: activeLanguageLabel,
-        detectedScript: detected,
-      },
-    ]);
+    const newMessage: PromptMessage = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      text,
+      languageLabel: activeLanguageLabel,
+      detectedScript: detected,
+    };
+
+    if (activeSessionId) {
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === activeSessionId
+            ? { ...session, messages: [...session.messages, newMessage] }
+            : session
+        )
+      );
+    } else {
+      const newSessionId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const title = text.length > 32 ? `${text.slice(0, 32)}...` : text;
+      setSessions((prev) => [{ id: newSessionId, title, messages: [newMessage] }, ...prev]);
+      setActiveSessionId(newSessionId);
+    }
+
     setDraft('');
   };
 
@@ -155,37 +205,203 @@ export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
     }
   };
 
+  const filteredSessions = useMemo(() => {
+    const query = sidebarSearch.trim().toLowerCase();
+    if (!query) return sessions;
+    return sessions.filter(
+      (session) =>
+        session.title.toLowerCase().includes(query) ||
+        session.messages.some((msg) => msg.text.toLowerCase().includes(query))
+    );
+  }, [sessions, sidebarSearch]);
+
   const detectedDraftScript = useMemo(() => detectSpokenLanguageLabel(draft), [draft]);
   const isErrorStatus = hasError || !isSupported;
+  const userInitial = (userEmail?.trim()[0] ?? 'U').toUpperCase();
 
   return (
-    <div className="chat-shell">
-      <header className="chat-header">
-        <div className="brand">
-          <img src={logo} alt="AI Voice Assistant logo" className="brand-logo" />
-          <span>Welcome to AI Assistant</span>
-        </div>
-        <div className="header-actions">
-          {messages.length > 0 && (
+    <div className="app-layout">
+      {isSidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setIsSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={`sidebar${isSidebarOpen ? ' open' : ''}${isSidebarCollapsed ? ' collapsed' : ''}`}
+        aria-label="Chat sidebar"
+      >
+        <div className="sidebar-brand-row">
+          <span className="sidebar-brand-title">AI Voice Assistant</span>
+          <div className="sidebar-brand-actions">
             <button
               type="button"
-              className="ghost-btn"
-              onClick={() => setMessages([])}
+              className={`sidebar-icon-btn${isSidebarSearchOpen ? ' active' : ''}`}
+              onClick={() => {
+                setIsSidebarSearchOpen((prev) => {
+                  if (prev) setSidebarSearch('');
+                  return !prev;
+                });
+              }}
+              aria-label="Search chats"
+              title="Search chats"
             >
-              Clear history
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
             </button>
-          )}
-          {onLogout && (
+
             <button
               type="button"
-              className="ghost-btn"
-              onClick={onLogout}
+              className="sidebar-icon-btn"
+              onClick={() => {
+                if (window.innerWidth <= 768) {
+                  setIsSidebarOpen(false);
+                } else {
+                  setIsSidebarCollapsed(true);
+                }
+              }}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
             >
-              Sign out
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+              </svg>
             </button>
+          </div>
+        </div>
+
+        {isSidebarSearchOpen && (
+          <div className="sidebar-search">
+            <input
+              type="text"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Search chats..."
+              autoFocus
+            />
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="sidebar-new-btn"
+          onClick={handleNewChat}
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+          </svg>
+          <span>New chat</span>
+        </button>
+
+        <div className="sidebar-list">
+          {filteredSessions.length === 0 ? (
+            <p className="sidebar-empty">
+              {sidebarSearch.trim() ? 'No matching chats' : 'No recent chats'}
+            </p>
+          ) : (
+            filteredSessions.map((session) => (
+              <button
+                key={session.id}
+                type="button"
+                className={`sidebar-item${session.id === activeSessionId ? ' active' : ''}`}
+                onClick={() => {
+                  setActiveSessionId(session.id);
+                  setIsSidebarOpen(false);
+                }}
+                title={session.title}
+              >
+                {session.title}
+              </button>
+            ))
           )}
         </div>
-      </header>
+
+        <div className="sidebar-footer" ref={profileMenuRef}>
+          {isProfileMenuOpen && (
+            <div className="profile-popover" role="menu" aria-label="Account menu">
+              <div className="profile-popover-email" title={userEmail || 'User'}>
+                {userEmail || 'User'}
+              </div>
+              {onLogout && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sidebar-signout-btn"
+                  onClick={() => {
+                    setIsProfileMenuOpen(false);
+                    onLogout();
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <polyline points="16 17 21 12 16 7" />
+                    <line x1="21" y1="12" x2="9" y2="12" />
+                  </svg>
+                  <span>Sign out</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className={`profile-trigger${isProfileMenuOpen ? ' open' : ''}`}
+            onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+            aria-expanded={isProfileMenuOpen}
+            aria-haspopup="menu"
+            aria-label="Account menu"
+            title={userEmail || 'Account'}
+          >
+            <span className="user-avatar" aria-hidden="true">
+              {userInitial}
+            </span>
+            <span className="user-email">{userEmail || 'User'}</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="chat-shell">
+        <header className="chat-header">
+          <div className="brand">
+            <button
+              type="button"
+              className={`menu-toggle-btn${isSidebarCollapsed ? ' show-desktop' : ''}`}
+              onClick={() => {
+                if (window.innerWidth <= 768) {
+                  setIsSidebarOpen(true);
+                } else {
+                  setIsSidebarCollapsed(false);
+                }
+              }}
+              aria-label="Open sidebar"
+              title="Open sidebar"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+              </svg>
+            </button>
+            <img src={logo} alt="AI Voice Assistant logo" className="brand-logo" />
+            <span>Welcome to AI Assistant</span>
+          </div>
+          <div className="header-actions">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={handleClearCurrentChat}
+              >
+                Clear history
+              </button>
+            )}
+          </div>
+        </header>
 
       <main className="chat-thread">
         {messages.length === 0 ? (
@@ -384,6 +600,7 @@ export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
           &copy; 2026 AI Voice Assistant by Sona &middot; Powered by the Web Speech API (best in Chrome or Edge).
         </p>
       </footer>
+      </div>
     </div>
   );
 }

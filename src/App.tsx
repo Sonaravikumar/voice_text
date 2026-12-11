@@ -9,6 +9,7 @@ const LOADING_DURATION_MS = 1400;
 
 export function App() {
   const [stage, setStage] = useState<AuthStage>('login');
+  const [userEmail, setUserEmail] = useState('');
 
   useEffect(() => {
     if (stage !== 'loading') return;
@@ -20,14 +21,26 @@ export function App() {
   }, [stage]);
 
   if (stage === 'login') {
-    return <LoginPage onLoginSuccess={() => setStage('loading')} />;
+    return (
+      <LoginPage
+        onLoginSuccess={(email) => {
+          setUserEmail(email);
+          setStage('loading');
+        }}
+      />
+    );
   }
 
   if (stage === 'loading') {
     return <LoadingScreen />;
   }
 
-  return <VoicePromptTester onLogout={() => setStage('login')} />;
+  return (
+    <VoicePromptTester
+      userEmail={userEmail}
+      onLogout={() => setStage('login')}
+    />
+  );
 }
 
 export default App;

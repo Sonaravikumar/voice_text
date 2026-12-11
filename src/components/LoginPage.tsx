@@ -5,7 +5,7 @@ export const DEFAULT_EMAIL = 'demo@aivoice.app';
 export const DEFAULT_PASSWORD = 'demo1234';
 
 interface LoginPageProps {
-  onLoginSuccess: () => void;
+  onLoginSuccess: (email: string) => void;
 }
 
 /**
@@ -32,7 +32,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     }
 
     setError('');
-    onLoginSuccess();
+    onLoginSuccess(trimmedEmail);
   };
 
   return (
