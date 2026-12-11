@@ -15,6 +15,7 @@ interface UseSpeechRecognitionOptions {
 interface UseSpeechRecognitionResult {
   isSupported: boolean;
   isListening: boolean;
+  hasError: boolean;
   interimTranscript: string;
   statusMessage: string;
   setStatusMessage: (message: string) => void;
@@ -40,6 +41,7 @@ export function useSpeechRecognition({
   const isSupported = Boolean(SpeechRecognitionCtor);
 
   const [isListening, setIsListening] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [statusMessage, setStatusMessage] = useState(
     isSupported
@@ -48,6 +50,7 @@ export function useSpeechRecognition({
   );
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const hasErrorRef = useRef(false);
   const isUnmountedRef = useRef(false);
   const onFinalTranscriptRef = useRef(onFinalTranscript);
   const transformTranscriptRef = useRef(transformTranscript);
@@ -78,9 +81,11 @@ export function useSpeechRecognition({
     let latestInterim = '';
 
     recognition.onstart = () => {
+      hasErrorRef.current = false;
+      setHasError(false);
       setIsListening(true);
       setInterimTranscript('');
-      setStatusMessage('Listening... speak now, then tap stop to transcribe.');
+      setStatusMessage('Listening... Speak now, and tap stop when you’re done to transcribe.');
     };
 
     recognition.onresult = (event: SpeechRecognitionEvent) => {
@@ -102,9 +107,15 @@ export function useSpeechRecognition({
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
+      hasErrorRef.current = true;
+      setHasError(true);
       setIsListening(false);
       setInterimTranscript('');
-      setStatusMessage(`Mic error: ${event.error}`);
+      const message =
+        event.error === 'no-speech' || event.error === 'audio-capture'
+          ? 'It seems like you didn’t speak or your mic isn’t audible.'
+          : event.error;
+      setStatusMessage(message);
     };
 
     recognition.onend = () => {
@@ -119,7 +130,9 @@ export function useSpeechRecognition({
         }
       }
 
-      setStatusMessage((prev) => (prev.startsWith('Mic error:') ? prev : 'Stopped.'));
+      if (!hasErrorRef.current) {
+        setStatusMessage('Stopped.');
+      }
     };
 
     recognitionRef.current = recognition;
@@ -145,6 +158,7 @@ export function useSpeechRecognition({
   return {
     isSupported,
     isListening,
+    hasError,
     interimTranscript,
     statusMessage,
     setStatusMessage,

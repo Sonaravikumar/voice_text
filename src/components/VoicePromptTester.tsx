@@ -55,6 +55,7 @@ export function VoicePromptTester() {
   const {
     isSupported,
     isListening,
+    hasError,
     interimTranscript,
     statusMessage,
     setStatusMessage,
@@ -151,7 +152,7 @@ export function VoicePromptTester() {
   };
 
   const detectedDraftScript = useMemo(() => detectSpokenLanguageLabel(draft), [draft]);
-  const isErrorStatus = statusMessage.startsWith('Mic error:') || !isSupported;
+  const isErrorStatus = hasError || !isSupported;
 
   return (
     <div className="chat-shell">
@@ -178,7 +179,7 @@ export function VoicePromptTester() {
             <h1>What would you like to say?</h1>
             <p>
               Tap the microphone and speak naturally — speech is recognized automatically.
-              Switch to <strong>Tanglish</strong> in the menu for Tamil + English romanization.
+              Switch to <strong>Preferred Languages</strong> in the menu.
             </p>
           </div>
         ) : (
@@ -231,7 +232,7 @@ export function VoicePromptTester() {
                 handleSubmitPrompt();
               }
             }}
-            placeholder="Message or tap the mic to speak..."
+            placeholder="Type... or tap the mic to speak..."
             aria-label="Prompt text"
           />
 
@@ -365,7 +366,7 @@ export function VoicePromptTester() {
         </div>
 
         <p className="composer-hint">
-          Zero AI API cost — powered by your browser&apos;s Web Speech API. Best in Chrome or Edge.
+          &copy; 2026 AI Voice Assistant by Sona &middot; Powered by the Web Speech API (best in Chrome or Edge).
         </p>
       </footer>
     </div>
