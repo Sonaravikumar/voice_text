@@ -12,11 +12,15 @@ interface PromptMessage {
   detectedScript: string | null;
 }
 
+interface VoicePromptTesterProps {
+  onLogout?: () => void;
+}
+
 /**
  * ChatGPT-style voice-to-text prompt composer with auto speech recognition,
  * Tanglish transliteration, and a searchable language popover menu.
  */
-export function VoicePromptTester() {
+export function VoicePromptTester({ onLogout }: VoicePromptTesterProps) {
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [customLanguage, setCustomLanguage] = useState('');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -161,15 +165,26 @@ export function VoicePromptTester() {
           <img src={logo} alt="AI Voice Assistant logo" className="brand-logo" />
           <span>Welcome to AI Assistant</span>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="ghost-btn"
-            onClick={() => setMessages([])}
-          >
-            Clear history
-          </button>
-        )}
+        <div className="header-actions">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => setMessages([])}
+            >
+              Clear history
+            </button>
+          )}
+          {onLogout && (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={onLogout}
+            >
+              Sign out
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="chat-thread">
