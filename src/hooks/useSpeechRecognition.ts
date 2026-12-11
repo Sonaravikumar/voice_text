@@ -43,11 +43,12 @@ export function useSpeechRecognition({
   const [interimTranscript, setInterimTranscript] = useState('');
   const [statusMessage, setStatusMessage] = useState(
     isSupported
-      ? 'Ready. Click "Start Mic" and speak.'
+      ? 'Ready. Tap the mic and speak.'
       : 'Web Speech API is not supported in this browser. Please test in Chrome or Edge.'
   );
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const isUnmountedRef = useRef(false);
   const onFinalTranscriptRef = useRef(onFinalTranscript);
   const transformTranscriptRef = useRef(transformTranscript);
 
@@ -73,30 +74,31 @@ export function useSpeechRecognition({
     recognition.interimResults = true;
     recognition.continuous = true;
 
+    let finalBuffer = '';
+    let latestInterim = '';
+
     recognition.onstart = () => {
       setIsListening(true);
-      setStatusMessage('Listening... speak into your microphone.');
+      setInterimTranscript('');
+      setStatusMessage('Listening... speak now, then tap stop to transcribe.');
     };
 
     recognition.onresult = (event: SpeechRecognitionEvent) => {
-      let finalChunk = '';
-      let interimChunk = '';
+      let finalized = '';
+      let interim = '';
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const text = event.results[i][0].transcript;
+      for (let i = 0; i < event.results.length; i++) {
+        const text = event.results[i][0]?.transcript?.trim();
+        if (!text) continue;
         if (event.results[i].isFinal) {
-          finalChunk += `${text} `;
+          finalized += finalized ? ` ${text}` : text;
         } else {
-          interimChunk += text;
+          interim += interim ? ` ${text}` : text;
         }
       }
 
-      const transform = transformTranscriptRef.current;
-      const finalText = finalChunk.trim();
-      if (finalText) {
-        onFinalTranscriptRef.current(transform ? transform(finalText) : finalText);
-      }
-      setInterimTranscript(transform && interimChunk ? transform(interimChunk) : interimChunk);
+      finalBuffer = finalized;
+      latestInterim = interim;
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
@@ -108,6 +110,15 @@ export function useSpeechRecognition({
     recognition.onend = () => {
       setIsListening(false);
       setInterimTranscript('');
+
+      if (!isUnmountedRef.current) {
+        const combined = `${finalBuffer} ${latestInterim}`.trim();
+        if (combined) {
+          const transform = transformTranscriptRef.current;
+          onFinalTranscriptRef.current(transform ? transform(combined) : combined);
+        }
+      }
+
       setStatusMessage((prev) => (prev.startsWith('Mic error:') ? prev : 'Stopped.'));
     };
 
@@ -124,7 +135,9 @@ export function useSpeechRecognition({
   }, [isListening, startListening, stopListening]);
 
   useEffect(() => {
+    isUnmountedRef.current = false;
     return () => {
+      isUnmountedRef.current = true;
       recognitionRef.current?.abort();
     };
   }, []);
